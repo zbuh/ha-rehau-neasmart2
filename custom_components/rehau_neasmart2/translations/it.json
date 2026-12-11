@@ -13,6 +13,7 @@
         "title": "Impianto",
         "description": "Rilevato sul bus: {detected}.",
         "data": {
+          "converter_host": "Indirizzo IP del convertitore RS485",
           "zones": "Zone (base.zona:nome, separate da virgole)",
           "mixed_groups": "Circuiti miscelati (0-3)",
           "pumps_regs_mapping": "Pompe extra (es. 1,2)",
@@ -22,7 +23,8 @@
         },
         "data_description": {
           "zones": "Le zone rilevate hanno nomi generici; rinominale qui o dopo nella pagina del dispositivo.",
-          "restore_globals": "La base raramente ripubblica modalità/stato globali. Attiva solo se Home Assistant è l'unico posto in cui li modifichi: altrimenti una modifica fatta nell'app REHAU con Home Assistant spento verrebbe annullata."
+          "restore_globals": "La base raramente ripubblica modalità/stato globali. Attiva solo se Home Assistant è l'unico posto in cui li modifichi: altrimenti una modifica fatta nell'app REHAU con Home Assistant spento verrebbe annullata.",
+          "converter_host": "Solo questo indirizzo può connettersi: ciò che arriva alla porta viene passato alla base REHAU. Precompilato con l'indirizzo visto durante il rilevamento. Assegna al convertitore un IP fisso (prenotazione DHCP)."
         }
       }
     },
@@ -32,7 +34,8 @@
     "error": {
       "invalid_zones": "Zone non valide. Usa base.zona:nome, es. 1.5:Soggiorno",
       "invalid_index": "Elenco di numeri non valido",
-      "port_in_use": "Porta già in uso (il vecchio add-on è ancora attivo?)"
+      "port_in_use": "Porta già in uso (il vecchio add-on è ancora attivo?)",
+      "invalid_host": "Indirizzo IP non valido"
     },
     "abort": {
       "already_configured": "Questo sistema è già configurato"
@@ -45,6 +48,7 @@
         "description": "Rilevato sul bus: {detected}.",
         "data": {
           "listen_port": "Porta TCP",
+          "converter_host": "Indirizzo IP del convertitore RS485",
           "zones": "Zone (base.zona:nome, separate da virgole)",
           "mixed_groups": "Circuiti miscelati (0-3)",
           "pumps_regs_mapping": "Pompe extra (es. 1,2)",
@@ -54,14 +58,16 @@
         },
         "data_description": {
           "zones": "Le zone rilevate hanno nomi generici; rinominale qui o dopo nella pagina del dispositivo.",
-          "restore_globals": "La base raramente ripubblica modalità/stato globali. Attiva solo se Home Assistant è l'unico posto in cui li modifichi: altrimenti una modifica fatta nell'app REHAU con Home Assistant spento verrebbe annullata."
+          "restore_globals": "La base raramente ripubblica modalità/stato globali. Attiva solo se Home Assistant è l'unico posto in cui li modifichi: altrimenti una modifica fatta nell'app REHAU con Home Assistant spento verrebbe annullata.",
+          "converter_host": "Solo questo indirizzo può connettersi: ciò che arriva alla porta viene passato alla base REHAU. Precompilato con l'indirizzo visto durante il rilevamento. Assegna al convertitore un IP fisso (prenotazione DHCP)."
         }
       }
     },
     "error": {
       "invalid_zones": "Zone non valide. Usa base.zona:nome, es. 1.5:Soggiorno",
       "invalid_index": "Elenco di numeri non valido",
-      "port_in_use": "Porta già in uso (il vecchio add-on è ancora attivo?)"
+      "port_in_use": "Porta già in uso (il vecchio add-on è ancora attivo?)",
+      "invalid_host": "Indirizzo IP non valido"
     }
   },
   "entity": {

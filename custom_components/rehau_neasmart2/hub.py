@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -19,6 +21,7 @@ from homeassistant.helpers.storage import Store
 from .bank import RegisterBank
 from .const import (
     COMMAND_CONFIRM_TIMEOUT,
+    CONF_CONVERTER_HOST,
     CONF_DEHUMIDIFIERS,
     CONF_LISTEN_PORT,
     CONF_MIXED_GROUPS,
@@ -60,6 +63,7 @@ class RehauHub:
         self.hass = hass
         self.entry = entry
         cfg = {**entry.data, **entry.options}
+        self.config = cfg  # what this hub was built from (see __init__._async_reload)
         self.id: str = cfg[CONF_NAME]
         self.name = f"{self.id} Climate Control System"
         self.port: int = int(cfg.get(CONF_LISTEN_PORT, DEFAULT_LISTEN_PORT))
@@ -71,7 +75,14 @@ class RehauHub:
         self.dehumidifiers = parse_index_list(cfg.get(CONF_DEHUMIDIFIERS, ""), MAX_DEHUMIDIFIERS)
 
         self.bank = RegisterBank(on_change=self._on_bank_change)
-        self.server = SysbusServer(self.bank, "0.0.0.0", self.port)
+        converter = cfg.get(CONF_CONVERTER_HOST) or None
+        self.server = SysbusServer(
+            self.bank,
+            "0.0.0.0",
+            self.port,
+            allowed=converter,
+            on_learn=None if converter else self._learned_converter,
+        )
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._signal = SIGNAL_UPDATE.format(entry.entry_id)
         self._notify_handle: CALLBACK_TYPE | None = None
@@ -135,6 +146,27 @@ class RehauHub:
 
     # ------------------------------------------------------------ internals
     @callback
+    def _learned_converter(self, ip: str) -> None:
+        """Entry from before 1.1.0: store the converter address seen on the first broadcast."""
+        self.config = {**self.config, CONF_CONVERTER_HOST: ip}
+        if CONF_CONVERTER_HOST in self.entry.options:
+            options = {**self.entry.options, CONF_CONVERTER_HOST: ip}
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
+        else:
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_CONVERTER_HOST: ip}
+            )
+        persistent_notification.async_create(
+            self.hass,
+            f"The SYSBUS server now accepts connections only from the RS485 converter at **{ip}** "
+            "(learned from the first connection carrying REHAU base traffic). If this is not your "
+            "converter, correct it in the integration options. Give the converter a fixed IP "
+            "address (DHCP reservation).",
+            title="Rehau NEA SMART 2.0: converter address saved",
+            notification_id=f"{DOMAIN}_{self.entry.entry_id}_converter",
+        )
+
+    @callback
     def _on_bank_change(self, _regs: set[int]) -> None:
         self._schedule_save()
         if self._notify_handle is None:
@@ -171,6 +203,8 @@ class RehauHub:
         detected = self.detected()
         return {
             "port": self.port,
+            "converter_host": self.server.allowed,
+            "rejected_peers": sorted(self.server.rejected),
             "available": self.available,
             "connected": self.server.connected,
             "peers": self.server.peers,
@@ -207,6 +241,6 @@ async def async_discover(
                 first = loop.time()
             if first is not None and loop.time() - first >= settle_seconds:
                 break
-        return detect(bank)
+        return dataclasses.replace(detect(bank), converter_host=server.first_broadcaster)
     finally:
         await server.stop()

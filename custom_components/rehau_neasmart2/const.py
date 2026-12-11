@@ -7,6 +7,7 @@ DOMAIN = "rehau_neasmart2"
 # --- configuration --------------------------------------------------------
 CONF_NAME = "climate_system_name"
 CONF_LISTEN_PORT = "listen_port"
+CONF_CONVERTER_HOST = "converter_host"  # IP of the RS485 converter: the only accepted peer
 CONF_ZONES = "zones"
 CONF_MIXED_GROUPS = "mixed_groups"
 CONF_PUMPS = "pumps_regs_mapping"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- **Security**: the SYSBUS server accepts connections only from the RS485 converter. Its IP
+  address is detected during setup (confirm it in the topology step) and can be changed in the
+  options. Other peers are disconnected, logged once and listed in the diagnostics.
+- Existing entries learn the converter address from the first connection carrying base traffic
+  after the update, store it and show a notification.
+
 ## 1.0.1
 
 - Global climate state shows **Mixed** instead of *unknown* when the base writes `0` to register 2

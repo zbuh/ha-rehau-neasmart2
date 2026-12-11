@@ -12,6 +12,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResu
 from homeassistant.core import callback
 
 from .const import (
+    CONF_CONVERTER_HOST,
     CONF_DEHUMIDIFIERS,
     CONF_LISTEN_PORT,
     CONF_MIXED_GROUPS,
@@ -30,6 +31,7 @@ from .const import (
     MAX_PUMPS,
 )
 from .hub import async_discover
+from .server import normalize_ip
 from .topology import Detected, parse_index_list, parse_zone_entries
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,6 +41,7 @@ PORT = vol.All(vol.Coerce(int), vol.Range(min=1, max=65535))
 
 def _topology_schema(d: dict[str, Any]) -> dict:
     return {
+        vol.Required(CONF_CONVERTER_HOST, default=d.get(CONF_CONVERTER_HOST) or ""): str,
         vol.Required(CONF_ZONES, default=d.get(CONF_ZONES, "")): str,
         vol.Optional(CONF_MIXED_GROUPS, default=d.get(CONF_MIXED_GROUPS) or 0): vol.All(
             vol.Coerce(int), vol.Range(min=0, max=MAX_MIXED_GROUPS)
@@ -55,7 +58,12 @@ def _topology_schema(d: dict[str, Any]) -> dict:
 
 
 def _validate_topology(data: dict[str, Any]) -> dict[str, str]:
+    """Check the input; normalises the converter address in place."""
     errors: dict[str, str] = {}
+    try:
+        data[CONF_CONVERTER_HOST] = normalize_ip(data[CONF_CONVERTER_HOST].strip())
+    except (KeyError, ValueError):
+        errors[CONF_CONVERTER_HOST] = "invalid_host"
     try:
         parse_zone_entries(data[CONF_ZONES])
     except ValueError:
@@ -84,6 +92,7 @@ def port_free(port: int) -> bool:
 
 def _detected_defaults(found: Detected) -> dict[str, Any]:
     return {
+        CONF_CONVERTER_HOST: found.converter_host or "",
         CONF_ZONES: found.zones_config(),
         CONF_MIXED_GROUPS: max(found.mixed_groups, default=0),
         CONF_PUMPS: ",".join(map(str, found.pumps)),
@@ -191,6 +200,8 @@ class RehauOptionsFlow(OptionsFlow):
                 return self.async_create_entry(data=user_input)
         hub = getattr(self.config_entry, "runtime_data", None)
         detected = hub.detected() if hub is not None else None
+        if not current.get(CONF_CONVERTER_HOST) and hub is not None:
+            current[CONF_CONVERTER_HOST] = hub.server.allowed or hub.server.first_broadcaster or ""
         schema = {vol.Required(CONF_LISTEN_PORT, default=current_port): PORT}
         schema.update(_topology_schema(user_input or current))
         return self.async_show_form(

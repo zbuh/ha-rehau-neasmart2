@@ -88,6 +88,7 @@ class Detected:
     mixed_groups: list[int] = field(default_factory=list)
     pumps: list[int] = field(default_factory=list)
     dehumidifiers: list[int] = field(default_factory=list)
+    converter_host: str | None = None  # IP of the peer that carried the base's broadcasts
 
     def zones_config(self) -> str:
         return ",".join(f"{b}.{z}:Zone {b}.{z}" for b, z in self.zones)

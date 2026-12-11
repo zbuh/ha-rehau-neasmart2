@@ -46,6 +46,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: RehauConfigEntry) -> bo
 
 
 async def _async_reload(hass: HomeAssistant, entry: RehauConfigEntry) -> None:
+    # Storing the learned converter address must not restart the server.
+    if entry.runtime_data.config == {**entry.data, **entry.options}:
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

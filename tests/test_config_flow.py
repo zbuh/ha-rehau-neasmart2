@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.rehau_neasmart2.const import (
+    CONF_CONVERTER_HOST,
     CONF_DEHUMIDIFIERS,
     CONF_LISTEN_PORT,
     CONF_MIXED_GROUPS,
@@ -25,7 +26,7 @@ from custom_components.rehau_neasmart2.topology import Detected
 
 from .helpers import FakeConverter, load_capture
 
-DETECTED = Detected(zones=[(1, 1), (1, 5)], mixed_groups=[1], pumps=[1])
+DETECTED = Detected(zones=[(1, 1), (1, 5)], mixed_groups=[1], pumps=[1], converter_host="192.168.1.199")
 
 
 async def _run_progress(hass: HomeAssistant, result: dict) -> dict:
@@ -50,16 +51,18 @@ async def test_user_flow_with_discovery(hass: HomeAssistant, free_port: int) -> 
     schema = {str(k): k.default() for k in result["data_schema"].schema if hasattr(k, "default")}
     assert schema[CONF_ZONES] == "1.1:Zone 1.1,1.5:Zone 1.5"
     assert schema[CONF_MIXED_GROUPS] == 1 and schema[CONF_PUMPS] == "1"
+    assert schema[CONF_CONVERTER_HOST] == "192.168.1.199"
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_ZONES: "1.13:X", CONF_MIXED_GROUPS: 1}
+        result["flow_id"], {CONF_CONVERTER_HOST: "converter.lan", CONF_ZONES: "1.13:X", CONF_MIXED_GROUPS: 1}
     )
-    assert result["errors"] == {CONF_ZONES: "invalid_zones"}
+    assert result["errors"] == {CONF_CONVERTER_HOST: "invalid_host", CONF_ZONES: "invalid_zones"}
 
     with patch("custom_components.rehau_neasmart2.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
+                CONF_CONVERTER_HOST: " 192.168.1.199 ",
                 CONF_ZONES: "1.1:Living,1.5:Kitchen",
                 CONF_MIXED_GROUPS: 1,
                 CONF_PUMPS: "1",
@@ -71,6 +74,7 @@ async def test_user_flow_with_discovery(hass: HomeAssistant, free_port: int) -> 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_LISTEN_PORT] == free_port
     assert result["data"][CONF_ZONES] == "1.1:Living,1.5:Kitchen"
+    assert result["data"][CONF_CONVERTER_HOST] == "192.168.1.199"
     assert result["result"].unique_id == "rehau"
 
 
@@ -103,6 +107,7 @@ async def test_discovery_on_real_socket(free_port: int) -> None:
     await player
     assert found.zones == [(1, 1), (1, 5), (1, 6), (1, 9), (1, 10), (1, 11)]
     assert found.mixed_groups == [1] and found.pumps == [1]
+    assert found.converter_host == "127.0.0.1"
 
 
 async def test_options_flow(hass: HomeAssistant, free_port: int) -> None:
@@ -119,6 +124,7 @@ async def test_options_flow(hass: HomeAssistant, free_port: int) -> None:
         result["flow_id"],
         {
             CONF_LISTEN_PORT: free_port,
+            CONF_CONVERTER_HOST: "127.0.0.1",
             CONF_ZONES: "1.1:Basement",
             CONF_MIXED_GROUPS: 0,
             CONF_PUMPS: "1,2",
@@ -132,4 +138,5 @@ async def test_options_flow(hass: HomeAssistant, free_port: int) -> None:
     hub = entry.runtime_data
     assert [z.name for z in hub.zones] == ["Basement"]
     assert hub.pumps == [1, 2] and hub.restore_globals and hub.stale_after == 120
+    assert hub.server.allowed == "127.0.0.1"
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -74,6 +74,9 @@ A step-by-step guide with screenshots is in the
 Home Assistant must accept TCP connections on the chosen port (HA OS: nothing to do;
 Docker: publish the port or use host networking).
 
+Give the converter a **fixed IP address** (DHCP reservation): it is the only address the
+integration accepts (see [Security](#security)).
+
 ## Installation
 
 ### HACS
@@ -93,7 +96,8 @@ Tested on Home Assistant 2026.10 and 2026.11; it should work from 2025.2 on.
    and **TCP port** (default 502).
 2. The integration listens for up to 90 s. Point the converter at Home Assistant if you
    have not yet; it reconnects on its own.
-3. Detected zones, mixed circuits, pumps and dehumidifiers are pre-filled. Rename the zones
+3. The **converter IP address** seen during detection, and the detected zones, mixed circuits,
+   pumps and dehumidifiers are pre-filled. Check the address and rename the zones
    (`base.zone:name`, e.g. `1.5:Living room`) or later on each device page.
 
 Options (*Configure* on the integration) let you change the port and topology, and show what
@@ -101,6 +105,7 @@ is currently seen on the bus.
 
 | Option | Default | Meaning |
 |---|---|---|
+| RS485 converter IP address | detected | The only address allowed to connect. Change it here if the converter gets a new address. |
 | Re-send last global mode/state after a restart | off | The base rarely republishes the global mode/state. Turn on only if Home Assistant is the only place where you change them, otherwise a change made in the REHAU app while HA was down would be undone. The last known values are always *shown*. |
 | Unavailable after … seconds without data | 180 | When the base stops broadcasting, entities become unavailable. |
 
@@ -109,6 +114,19 @@ Zones are `base.zone`: base `1` is the master, `2`–`5` are slave bases **as nu
 DIP switches** (a base set as "slave 4" is base 5 even if it is the second one installed).
 Zone `1`–`12` is the room channel; a room using several channels is controlled through its
 lowest one (visible in the base's web pages in access-point mode).
+
+## Security
+
+The REHAU base applies whatever it reads from the gateway's command registers (setpoints,
+presets, global mode and state), so the TCP port is effectively a remote control for the
+heating. The integration therefore **accepts connections only from the configured converter
+address** and closes every other one: a warning is logged once per address and the
+diagnostics list the refused peers.
+
+Entries created before 1.1.0 have no converter address. After updating, the address of the
+first connection that carries REHAU base traffic is saved as the converter (a notification
+shows it; correct it in the options if it is wrong). Until then the previous behaviour
+applies, so update while the converter is connected.
 
 ## Migrating from the add-on (v0.3)
 

@@ -4,15 +4,22 @@ Only MBAP framing and FC3/FC6/FC16. Answers units 240/241, accepts broadcast wri
 (unit 0) and silently ignores everything else (proprietary traffic between bases,
 "unit 128" frames, ...). No dependencies, so no clash with the pymodbus version that
 Home Assistant core pins.
+
+Only the RS485 converter may connect: whatever is written here reaches the REHAU base,
+which applies the command registers. Connections from any other address are closed.
+Without a configured address (entries created before 1.1.0) the address of the first
+peer that broadcasts base traffic is learned and reported through `on_learn`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import struct
 from collections import Counter
+from collections.abc import Callable
 
 from .bank import RegisterBank
 from .const import BROADCAST_UNIT, GATEWAY_UNITS
@@ -24,17 +31,41 @@ EXC_ILLEGAL_FUNCTION = 1
 EXC_ILLEGAL_VALUE = 3
 
 
-class SysbusServer:
-    """asyncio TCP server; the converter connects to it as a TCP client."""
+def normalize_ip(address: str) -> str:
+    """Canonical text of an IP address; IPv4-mapped IPv6 (::ffff:a.b.c.d) becomes IPv4."""
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return str(ip)
 
-    def __init__(self, bank: RegisterBank, host: str, port: int) -> None:
+
+class SysbusServer:
+    """asyncio TCP server; the converter connects to it as a TCP client.
+
+    `allowed`: the converter's IP address; other peers are disconnected. None accepts
+    every peer: during discovery (`on_learn` None) or, with `on_learn`, until the first
+    peer that broadcasts base traffic is learned as the converter.
+    """
+
+    def __init__(
+        self,
+        bank: RegisterBank,
+        host: str,
+        port: int,
+        allowed: str | None = None,
+        on_learn: Callable[[str], None] | None = None,
+    ) -> None:
         self.bank = bank
         self.host = host
         self.port = port
+        self.allowed = normalize_ip(allowed) if allowed else None
+        self._on_learn = on_learn
         self._server: asyncio.base_events.Server | None = None
-        self._clients: set[asyncio.StreamWriter] = set()
+        self._clients: dict[asyncio.StreamWriter, str] = {}
         self.counters: Counter[str] = Counter()
         self.peers: list[str] = []
+        self.rejected: set[str] = set()
+        self.first_broadcaster: str | None = None  # IP of the first peer seen broadcasting
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._client, self.host, self.port, reuse_address=True)
@@ -57,7 +88,14 @@ class SysbusServer:
     async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         peer = writer.get_extra_info("peername")
         peer_s = f"{peer[0]}:{peer[1]}" if peer else "?"
-        self._clients.add(writer)
+        try:
+            ip = normalize_ip(peer[0]) if peer else ""
+        except ValueError:
+            ip = ""
+        if self.allowed is not None and ip != self.allowed:
+            self._reject(writer, ip or peer_s)
+            return
+        self._clients[writer] = ip
         self.peers = [*self.peers[-4:], peer_s]
         self.counters["connections"] += 1
         _LOGGER.info("SYSBUS: converter connected (%s)", peer_s)
@@ -72,6 +110,12 @@ class SysbusServer:
                     _LOGGER.debug("SYSBUS: invalid MBAP header %s", header.hex())
                     break  # framing lost: close, the converter reconnects
                 pdu = await reader.readexactly(length - 1)
+                if unit == BROADCAST_UNIT and pdu[:1] == b"\x10" and self.first_broadcaster is None:
+                    self.first_broadcaster = ip
+                    if ip and self.allowed is None and self._on_learn is not None:
+                        self._learn(ip)
+                if writer not in self._clients:
+                    break  # disconnected by _learn
                 response = self.handle(unit, pdu)
                 if response is not None:
                     writer.write(struct.pack(">HHHB", tid, pid, len(response) + 1, unit) + response)
@@ -79,9 +123,32 @@ class SysbusServer:
         except (asyncio.IncompleteReadError, ConnectionError, OSError) as err:
             _LOGGER.debug("SYSBUS: connection %s ended: %s", peer_s, err)
         finally:
-            self._clients.discard(writer)
+            self._clients.pop(writer, None)
             writer.close()
             _LOGGER.info("SYSBUS: converter disconnected (%s)", peer_s)
+
+    def _reject(self, writer: asyncio.StreamWriter, who: str) -> None:
+        self.counters["rejected"] += 1
+        if who not in self.rejected:
+            self.rejected.add(who)
+            _LOGGER.warning(
+                "SYSBUS: refused a connection from %s; only the RS485 converter (%s) may connect. "
+                "If the converter changed address, update it in the integration options",
+                who,
+                self.allowed,
+            )
+        writer.close()
+
+    def _learn(self, ip: str) -> None:
+        """Trust `ip` from now on and drop every other peer."""
+        self.allowed = ip
+        _LOGGER.warning("SYSBUS: learned the RS485 converter address %s; other peers are refused", ip)
+        for other, other_ip in list(self._clients.items()):
+            if other_ip != ip:
+                self._clients.pop(other, None)
+                self._reject(other, other_ip)
+        if self._on_learn is not None:
+            self._on_learn(ip)
 
     def handle(self, unit: int, pdu: bytes) -> bytes | None:
         """Process one PDU and return the response PDU, or None for no response."""

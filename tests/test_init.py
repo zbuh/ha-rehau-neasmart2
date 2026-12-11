@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from unittest.mock import patch
 
 import pytest
@@ -15,6 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.rehau_neasmart2 import dpt9
 from custom_components.rehau_neasmart2.const import (
+    CONF_CONVERTER_HOST,
     CONF_LISTEN_PORT,
     CONF_MIXED_GROUPS,
     CONF_NAME,
@@ -42,6 +44,7 @@ def _entry(port: int, **extra) -> MockConfigEntry:
             CONF_ZONES: ZONES,
             CONF_MIXED_GROUPS: 1,
             CONF_PUMPS: "1",
+            CONF_CONVERTER_HOST: "127.0.0.1",
             **extra,
         },
     )
@@ -208,6 +211,54 @@ async def test_values_survive_restart(hass: HomeAssistant, free_port: int) -> No
         # but the zone command registers are not served to the base
         assert entry.runtime_data.bank.bus_read(100, 2) == [0, 0]
     finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_other_peers_are_refused(hass: HomeAssistant, free_port: int) -> None:
+    """Only the configured converter may write to the bank (HACS review, 2026-12-11)."""
+    entry = _entry(free_port, **{CONF_CONVERTER_HOST: "192.0.2.50"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hub = entry.runtime_data
+    conv = FakeConverter()
+    await conv.connect(free_port)
+    try:
+        await conv.send(0, write_multiple(101, [dpt9.pack(30.0)]))
+        with contextlib.suppress(ConnectionResetError):  # closed by the server: EOF or reset
+            assert await asyncio.wait_for(conv.reader.read(), 2) == b""
+        await _settle(hass)
+        assert hub.raw(101) is None
+        assert not hub.server.connected
+        assert hub.server.counters["rejected"] == 1
+        assert hub.diagnostics()["rejected_peers"] == ["127.0.0.1"]
+    finally:
+        with contextlib.suppress(ConnectionResetError):
+            await conv.close()
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_converter_address_learned_for_old_entries(hass: HomeAssistant, free_port: int) -> None:
+    """Entries from before 1.1.0 have no address: learn it from the first broadcast."""
+    data = {k: v for k, v in _entry(free_port).data.items() if k != CONF_CONVERTER_HOST}
+    entry = MockConfigEntry(domain=DOMAIN, version=1, minor_version=2, unique_id="rehau", data=data)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hub = entry.runtime_data
+    assert hub.server.allowed is None
+    conv = FakeConverter()
+    await conv.connect(free_port)
+    try:
+        with patch("custom_components.rehau_neasmart2.hub.persistent_notification.async_create") as notify:
+            await conv.replay(load_capture())
+            await _settle(hass)
+        assert entry.data[CONF_CONVERTER_HOST] == "127.0.0.1"
+        assert entry.runtime_data is hub  # stored without reloading
+        assert hub.server.allowed == "127.0.0.1" and hub.server.connected
+        assert "127.0.0.1" in notify.call_args.args[1]
+    finally:
+        await conv.close()
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

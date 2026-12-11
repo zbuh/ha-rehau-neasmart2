@@ -13,6 +13,7 @@
         "title": "Installation",
         "description": "Seen on the bus: {detected}.",
         "data": {
+          "converter_host": "RS485 converter IP address",
           "zones": "Zones (base.zone:name, comma separated)",
           "mixed_groups": "Mixed groups (0-3)",
           "pumps_regs_mapping": "Extra pumps (e.g. 1,2)",
@@ -22,7 +23,8 @@
         },
         "data_description": {
           "zones": "Detected zones are pre-filled with generic names; rename them here or later in the device page.",
-          "restore_globals": "The base rarely republishes the global mode/state. Enable only if Home Assistant is the only place where you change them: otherwise a change made in the REHAU app while Home Assistant was down would be undone."
+          "restore_globals": "The base rarely republishes the global mode/state. Enable only if Home Assistant is the only place where you change them: otherwise a change made in the REHAU app while Home Assistant was down would be undone.",
+          "converter_host": "Only this address may connect: whatever reaches the port is passed on to the REHAU base. Pre-filled with the address seen during detection. Give the converter a fixed IP (DHCP reservation)."
         }
       }
     },
@@ -32,7 +34,8 @@
     "error": {
       "invalid_zones": "Invalid zones. Use base.zone:name, e.g. 1.5:Living room",
       "invalid_index": "Invalid list of numbers",
-      "port_in_use": "Port already in use (is the old add-on still running?)"
+      "port_in_use": "Port already in use (is the old add-on still running?)",
+      "invalid_host": "Invalid IP address"
     },
     "abort": {
       "already_configured": "This system is already configured"
@@ -45,6 +48,7 @@
         "description": "Seen on the bus: {detected}.",
         "data": {
           "listen_port": "TCP port",
+          "converter_host": "RS485 converter IP address",
           "zones": "Zones (base.zone:name, comma separated)",
           "mixed_groups": "Mixed groups (0-3)",
           "pumps_regs_mapping": "Extra pumps (e.g. 1,2)",
@@ -54,14 +58,16 @@
         },
         "data_description": {
           "zones": "Detected zones are pre-filled with generic names; rename them here or later in the device page.",
-          "restore_globals": "The base rarely republishes the global mode/state. Enable only if Home Assistant is the only place where you change them: otherwise a change made in the REHAU app while Home Assistant was down would be undone."
+          "restore_globals": "The base rarely republishes the global mode/state. Enable only if Home Assistant is the only place where you change them: otherwise a change made in the REHAU app while Home Assistant was down would be undone.",
+          "converter_host": "Only this address may connect: whatever reaches the port is passed on to the REHAU base. Pre-filled with the address seen during detection. Give the converter a fixed IP (DHCP reservation)."
         }
       }
     },
     "error": {
       "invalid_zones": "Invalid zones. Use base.zone:name, e.g. 1.5:Living room",
       "invalid_index": "Invalid list of numbers",
-      "port_in_use": "Port already in use (is the old add-on still running?)"
+      "port_in_use": "Port already in use (is the old add-on still running?)",
+      "invalid_host": "Invalid IP address"
     }
   },
   "entity": {

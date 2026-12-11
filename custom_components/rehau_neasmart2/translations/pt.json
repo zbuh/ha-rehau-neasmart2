@@ -13,6 +13,7 @@
         "title": "Instalação",
         "description": "Visto no bus: {detected}.",
         "data": {
+          "converter_host": "Endereço IP do conversor RS485",
           "zones": "Zonas (base.zona:nome, separadas por vírgulas)",
           "mixed_groups": "Circuitos misturadores (0-3)",
           "pumps_regs_mapping": "Bombas extra (ex.: 1,2)",
@@ -22,7 +23,8 @@
         },
         "data_description": {
           "zones": "As zonas detetadas vêm com nomes genéricos; mude-os aqui ou depois na página do dispositivo.",
-          "restore_globals": "A base raramente republica o modo/estado global. Ative só se a Home Assistant for o único sítio onde os muda: caso contrário, uma mudança feita na app REHAU com a Home Assistant parada seria desfeita."
+          "restore_globals": "A base raramente republica o modo/estado global. Ative só se a Home Assistant for o único sítio onde os muda: caso contrário, uma mudança feita na app REHAU com a Home Assistant parada seria desfeita.",
+          "converter_host": "Só este endereço se pode ligar: o que chega à porta é passado à base REHAU. Vem preenchido com o endereço visto na deteção. Dê ao conversor um IP fixo (reserva DHCP)."
         }
       }
     },
@@ -32,7 +34,8 @@
     "error": {
       "invalid_zones": "Zonas inválidas. Use base.zona:nome, ex.: 1.5:Sala",
       "invalid_index": "Lista de números inválida",
-      "port_in_use": "Porta ocupada (o add-on antigo ainda está a correr?)"
+      "port_in_use": "Porta ocupada (o add-on antigo ainda está a correr?)",
+      "invalid_host": "Endereço IP inválido"
     },
     "abort": {
       "already_configured": "Este sistema já está configurado"
@@ -45,6 +48,7 @@
         "description": "Visto no bus: {detected}.",
         "data": {
           "listen_port": "Porta TCP",
+          "converter_host": "Endereço IP do conversor RS485",
           "zones": "Zonas (base.zona:nome, separadas por vírgulas)",
           "mixed_groups": "Circuitos misturadores (0-3)",
           "pumps_regs_mapping": "Bombas extra (ex.: 1,2)",
@@ -54,14 +58,16 @@
         },
         "data_description": {
           "zones": "As zonas detetadas vêm com nomes genéricos; mude-os aqui ou depois na página do dispositivo.",
-          "restore_globals": "A base raramente republica o modo/estado global. Ative só se a Home Assistant for o único sítio onde os muda: caso contrário, uma mudança feita na app REHAU com a Home Assistant parada seria desfeita."
+          "restore_globals": "A base raramente republica o modo/estado global. Ative só se a Home Assistant for o único sítio onde os muda: caso contrário, uma mudança feita na app REHAU com a Home Assistant parada seria desfeita.",
+          "converter_host": "Só este endereço se pode ligar: o que chega à porta é passado à base REHAU. Vem preenchido com o endereço visto na deteção. Dê ao conversor um IP fixo (reserva DHCP)."
         }
       }
     },
     "error": {
       "invalid_zones": "Zonas inválidas. Use base.zona:nome, ex.: 1.5:Sala",
       "invalid_index": "Lista de números inválida",
-      "port_in_use": "Porta ocupada (o add-on antigo ainda está a correr?)"
+      "port_in_use": "Porta ocupada (o add-on antigo ainda está a correr?)",
+      "invalid_host": "Endereço IP inválido"
     }
   },
   "entity": {

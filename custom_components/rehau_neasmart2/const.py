@@ -55,6 +55,7 @@ ZONE_SETPOINT = 1
 ZONE_TEMPERATURE = 2
 ZONE_UNKNOWN_3 = 3  # written by the base, undocumented (always 0 so far)
 ZONE_HUMIDITY = 10
+SETPOINT_STEP = 0.5  # the thermostats show and adjust setpoints in 0.5 °C steps
 
 
 def zone_base_reg(base_id: int, zone_id: int) -> int:

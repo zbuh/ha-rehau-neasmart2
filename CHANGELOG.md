@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Setpoints are rounded to the thermostats' 0.5 °C step before they are sent (22.3 → 22.5,
+  22.2 → 22.0). The UI already moved in 0.5 steps, but service calls from automations, scripts
+  or the API sent any value to the base.
+
 ## 1.1.0
 
 - **Security**: the SYSBUS server accepts connections only from the RS485 converter. Its IP

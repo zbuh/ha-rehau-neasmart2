@@ -147,6 +147,8 @@ add-on (port 502) and start the add-on. The migrated entry stays compatible with
 
 ## Behaviour worth knowing
 
+- **Setpoints in 0.5 °C steps**, like the thermostats: a value sent by an automation or
+  script is rounded to the nearest step (22.3 → 22.5).
 - **Command confirmation.** Each command waits until the base reads it (≤ 15 s). If the
   converter is disconnected or the base does not read it, the action fails with an error —
   automations will stop at that step unless they use `continue_on_error`.

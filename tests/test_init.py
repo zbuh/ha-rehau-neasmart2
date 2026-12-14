@@ -112,8 +112,8 @@ async def test_commands_are_confirmed_by_base_read(hass: HomeAssistant, free_por
     mode_id = _entity_id(hass, "select", "rehau_global_climate_mode")
     try:
         poll = asyncio.create_task(_base_reads(conv, 100, 2))
-        await hass.services.async_call(
-            "climate", "set_temperature", {"entity_id": climate_id, "temperature": 22.5}, blocking=True
+        await hass.services.async_call(  # automations may send any value: rounded to 0.5
+            "climate", "set_temperature", {"entity_id": climate_id, "temperature": 22.3}, blocking=True
         )
         response = await poll
         assert response[2:] == bytes.fromhex("0001") + dpt9.pack(22.5).to_bytes(2, "big")

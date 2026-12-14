@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from homeassistant.components.climate import ClimateEntity, ClimateEntityFeature, HVACMode
@@ -13,6 +14,7 @@ from . import RehauConfigEntry, dpt9
 from .const import (
     PRESET_STATES_MAPPING,
     PRESET_STATES_MAPPING_REVERSE,
+    SETPOINT_STEP,
     ZONE_HUMIDITY,
     ZONE_SETPOINT,
     ZONE_STATE,
@@ -36,6 +38,15 @@ async def async_setup_entry(
     async_add_entities(RehauZoneClimate(hub, zone) for zone in hub.zones)
 
 
+def round_setpoint(value: float) -> float:
+    """Nearest step the thermostats use (0.5 °C), halves rounded up: 22.3 -> 22.5, 22.2 -> 22.0.
+
+    The UI already moves in steps, but service calls (automations, scripts, API) accept any
+    value; the thermostats only show and adjust in 0.5 °C steps.
+    """
+    return math.floor(float(value) / SETPOINT_STEP + 0.5) * SETPOINT_STEP
+
+
 class RehauZoneClimate(RehauEntity, ClimateEntity):
     """Preset (local operating state), setpoint, temperature and humidity of a zone.
 
@@ -53,7 +64,7 @@ class RehauZoneClimate(RehauEntity, ClimateEntity):
     _attr_preset_modes = list(PRESET_STATES_MAPPING)
     _attr_min_temp = 5
     _attr_max_temp = 30
-    _attr_target_temperature_step = 0.5
+    _attr_target_temperature_step = SETPOINT_STEP
 
     def __init__(self, hub: RehauHub, zone: Zone) -> None:
         super().__init__(hub, f"{hub.id}_{zone.base_id}_{zone.zone_id}_thermostat", zone_device(hub, zone))
@@ -107,7 +118,7 @@ class RehauZoneClimate(RehauEntity, ClimateEntity):
         if temperature is None:
             return
         await self.hub.async_command(
-            self._n + ZONE_SETPOINT, dpt9.pack(float(temperature)), f"{self.zone.name}: setpoint"
+            self._n + ZONE_SETPOINT, dpt9.pack(round_setpoint(temperature)), f"{self.zone.name}: setpoint"
         )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:

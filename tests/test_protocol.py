@@ -145,3 +145,10 @@ def test_parse_config() -> None:
     for bad in ("0", "6", "1,1", "a"):
         with pytest.raises(ValueError):
             parse_index_list(bad, 5)
+
+
+def test_setpoints_rounded_to_thermostat_step() -> None:
+    from custom_components.rehau_neasmart2.climate import round_setpoint
+
+    cases = {22.3: 22.5, 22.2: 22.0, 22.25: 22.5, 22.75: 23.0, 21.0: 21.0, 23.74: 23.5, 5: 5.0}
+    assert {v: round_setpoint(v) for v in cases} == cases

@@ -73,11 +73,38 @@ async def test_command_pending_until_read_and_stale_broadcast_ignored() -> None:
     assert bank.get(101) == dpt9.pack(22.5)
     assert bank.ignored_stale_writes == 1
     response = server.handle(240, read_holding(100, 2))
-    assert struct.unpack(">HH", response[2:]) == (1, dpt9.pack(22.5))
+    # the state has no command: served as 0 ("no data"), never the base's own value
+    assert struct.unpack(">HH", response[2:]) == (0, dpt9.pack(22.5))
     assert future.result() is True
+    # still served for the base's second read (unit 241)
+    response = server.handle(241, read_holding(100, 2))
+    assert struct.unpack(">HH", response[2:]) == (0, dpt9.pack(22.5))
     # once read, a change made on the thermostat is accepted again
     server.handle(0, write_multiple(101, [3223]))
     assert bank.get(101) == 3223
+    # ...and from then on nothing is served: a late answer cannot carry a setpoint
+    assert bank.bus_read(100, 2) == [0, 0]
+
+
+async def test_zone_values_announced_by_the_base_are_never_served() -> None:
+    """Phantom setpoints (2026-12): an answer taken for another zone's read must carry 0."""
+    bank = RegisterBank()
+    for zone in (100, 500, 600, 900, 1000, 1100):
+        bank.bus_write(zone, [1, dpt9.pack(21.0 + zone / 1000)])
+        assert bank.get(zone + 1) == dpt9.pack(21.0 + zone / 1000)  # shown in Home Assistant
+        assert bank.bus_read(zone, 2) == [0, 0]
+    bank.command(1, 4)
+    assert bank.bus_read(1, 1) == [4]  # globals keep being served
+
+
+async def test_unannounced_command_stops_being_served() -> None:
+    bank = RegisterBank()
+    bank.command(501, dpt9.pack(21.0))
+    assert bank.bus_read(500, 2) == [0, dpt9.pack(21.0)]
+    assert bank.asserted() == {501: dpt9.pack(21.0)}
+    bank.expire_pending(-1)
+    assert bank.bus_read(500, 2) == [0, 0]
+    assert bank.get(501) == dpt9.pack(21.0)  # still shown until the base says otherwise
 
 
 async def test_restart_never_serves_zone_commands() -> None:
@@ -97,8 +124,9 @@ async def test_restart_never_serves_zone_commands() -> None:
     with_globals.load(cache, serve_globals=True)
     assert with_globals.bus_read(1, 2) == [4, 1]
     assert with_globals.bus_read(100, 2) == [0, 0]
-    with_globals.bus_write(100, [2])  # base republishes
-    assert with_globals.bus_read(100, 1) == [2]
+    with_globals.bus_write(100, [2])  # base republishes: shown, still not served
+    assert with_globals.get(100) == 2
+    assert with_globals.bus_read(100, 1) == [0]
 
 
 async def test_expire_pending() -> None:

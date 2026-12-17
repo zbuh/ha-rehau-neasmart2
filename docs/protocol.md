@@ -17,6 +17,12 @@ must answer both unit IDs **240 and 241** — the base alternates between them.
 | Commands, gateway → base | base polls with FC3 (unit 240/241): zone state+setpoint in one read, global mode and state separately | zones ~1.9 s, globals ~4.4 s |
 | Changes made on a thermostat / app | base broadcasts the new zone state/setpoint | immediately |
 
+An FC3 answer carries no register address: one that arrives late is taken by the base as the
+answer to its next read (zones are read in the order 100, 500, 600, ... each on unit 240 and
+~130 ms later on 241; the next zone follows ~0.4-0.5 s later). Echoing the base's own values
+made zones swap setpoints, so zone command registers are served as 0 except while Home
+Assistant has a command.
+
 The base **applies what it reads**. Serving an old value reverts a change made elsewhere;
 serving **0** means "no data" and makes the base republish its own value.
 Global mode/state (registers 1/2) are not republished periodically, but a global state change

@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .bank import RegisterBank
 from .const import (
@@ -211,7 +212,17 @@ class RehauHub:
             "last_bus_write_age_s": self.bank.age(),
             "counters": dict(self.server.counters),
             "ignored_stale_writes": self.bank.ignored_stale_writes,
+            "stale_reads": [
+                {
+                    "at": dt_util.utc_from_timestamp(at).isoformat(),
+                    "unit": unit,
+                    "register": reg,
+                    "queued": queued,
+                }
+                for at, unit, reg, queued in self.server.stale_reads
+            ],
             "pending": self.bank.pending(),
+            "asserted": self.bank.asserted(),
             "detected": {
                 "zones": [f"{b}.{z}" for b, z in detected.zones],
                 "mixed_groups": detected.mixed_groups,

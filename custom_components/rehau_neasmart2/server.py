@@ -9,6 +9,12 @@ Only the RS485 converter may connect: whatever is written here reaches the REHAU
 which applies the command registers. Connections from any other address are closed.
 Without a configured address (entries created before 1.1.0) the address of the first
 peer that broadcasts base traffic is learned and reported through `on_learn`.
+
+A read request is answered only while the base can still be waiting for it. An FC3 response
+does not say which register it carries, so a late one is taken by the base as the answer to
+its next read: the setpoint of one zone ends up applied to another. The bus is strictly
+request -> response/timeout -> next frame (never less than ~85 ms later), so any data already
+queued behind a read request means the base has moved on: that request is dropped.
 """
 
 from __future__ import annotations
@@ -18,7 +24,8 @@ import contextlib
 import ipaddress
 import logging
 import struct
-from collections import Counter
+import time
+from collections import Counter, deque
 from collections.abc import Callable
 
 from .bank import RegisterBank
@@ -29,6 +36,11 @@ _LOGGER = logging.getLogger(__name__)
 MAX_PDU = 253
 EXC_ILLEGAL_FUNCTION = 1
 EXC_ILLEGAL_VALUE = 3
+
+
+def _buffered(reader: asyncio.StreamReader) -> int:
+    """Bytes already received and not yet read (StreamReader has no public accessor)."""
+    return len(getattr(reader, "_buffer", b""))
 
 
 def normalize_ip(address: str) -> str:
@@ -66,6 +78,8 @@ class SysbusServer:
         self.peers: list[str] = []
         self.rejected: set[str] = set()
         self.first_broadcaster: str | None = None  # IP of the first peer seen broadcasting
+        # Last read requests dropped as stale: (unix time, unit, address, bytes queued behind).
+        self.stale_reads: deque[tuple[float, int, int, int]] = deque(maxlen=50)
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._client, self.host, self.port, reuse_address=True)
@@ -116,6 +130,9 @@ class SysbusServer:
                         self._learn(ip)
                 if writer not in self._clients:
                     break  # disconnected by _learn
+                if unit in GATEWAY_UNITS and pdu[:1] == b"\x03" and (queued := _buffered(reader)):
+                    self._stale_read(unit, pdu, queued)
+                    continue
                 response = self.handle(unit, pdu)
                 if response is not None:
                     writer.write(struct.pack(">HHHB", tid, pid, len(response) + 1, unit) + response)
@@ -126,6 +143,13 @@ class SysbusServer:
             self._clients.pop(writer, None)
             writer.close()
             _LOGGER.info("SYSBUS: converter disconnected (%s)", peer_s)
+
+    def _stale_read(self, unit: int, pdu: bytes, queued: int) -> None:
+        """The base stopped waiting for this read (later bus traffic is already queued)."""
+        addr = struct.unpack(">H", pdu[1:3])[0] if len(pdu) >= 3 else -1
+        self.counters["stale_reads"] += 1
+        self.stale_reads.append((time.time(), unit, addr, queued))
+        _LOGGER.debug("SYSBUS: dropped stale read unit %s reg %s (%s bytes queued)", unit, addr, queued)
 
     def _reject(self, writer: asyncio.StreamWriter, who: str) -> None:
         self.counters["rejected"] += 1

@@ -7,7 +7,13 @@ it APPLIES whatever it reads. Therefore:
 * stored command values are never served after a restart: serving 0 ("no data") makes
   the base republish its own values;
 * a command from Home Assistant stays pending until the base has read it, and older
-  broadcasts for that register are ignored in the meantime.
+  broadcasts for that register are ignored in the meantime;
+* zone command registers (state, setpoint) are served as 0 unless Home Assistant has a
+  command for them. An FC3 answer does not say which register it carries, so one that
+  reaches the base late is applied to the zone it is reading by then: echoing the base's
+  own setpoints back made zones swap setpoints. A misplaced answer now carries 0, which
+  the base ignores. A command is served until the base announces the register again (or
+  `expire_pending`), so both of its reads (units 240 and 241) see it.
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ def _command_registers() -> frozenset[int]:
 
 
 COMMAND_REGISTERS = _command_registers()
+ZONE_COMMAND_REGISTERS = COMMAND_REGISTERS - GLOBAL_REGISTERS
 
 
 class RegisterBank:
@@ -51,6 +58,8 @@ class RegisterBank:
         self._served: dict[int, int] = {}
         self._cached: dict[int, int] = {}  # known command values that are NOT served
         self._pending: dict[int, tuple[int, float, asyncio.Future[bool]]] = {}
+        # Zone commands being served to the base: reg -> (value, time.monotonic()).
+        self._asserted: dict[int, tuple[int, float]] = {}
         self._on_change = on_change
         self.written: set[int] = set()  # registers the base wrote since start
         self.last_bus_write: float | None = None  # time.monotonic()
@@ -110,6 +119,7 @@ class RegisterBank:
                 changed.add(reg)
             self._served[reg] = value
             self._cached.pop(reg, None)
+            self._asserted.pop(reg, None)  # the base announced it: stop serving our command
         self.last_bus_write = now
         if changed and self._on_change:
             self._on_change(changed)
@@ -119,7 +129,13 @@ class RegisterBank:
         for reg in range(addr, addr + count):
             if reg in self._pending:
                 self._resolve(reg, True)
-        return [self._served.get(reg, 0) for reg in range(addr, addr + count)]
+        return [self._serve(reg) for reg in range(addr, addr + count)]
+
+    def _serve(self, reg: int) -> int:
+        if reg in ZONE_COMMAND_REGISTERS:
+            asserted = self._asserted.get(reg)
+            return asserted[0] if asserted else 0
+        return self._served.get(reg, 0)
 
     # ------------------------------------------------------------ HA side: commands
     def command(self, reg: int, value: int) -> asyncio.Future[bool]:
@@ -128,6 +144,8 @@ class RegisterBank:
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._pending[reg] = (value, time.monotonic(), future)
         changed = self.get(reg) != value
+        if reg in ZONE_COMMAND_REGISTERS:
+            self._asserted[reg] = (value, time.monotonic())
         self._served[reg] = value
         self._cached.pop(reg, None)
         if changed and self._on_change:
@@ -145,7 +163,13 @@ class RegisterBank:
         expired = [r for r, (_, ts, _) in self._pending.items() if now - ts > max_age]
         for reg in expired:
             self.cancel_pending(reg)
+        # A command the base read but never announced back: stop serving it too.
+        for reg in [r for r, (_, ts) in self._asserted.items() if now - ts > max_age]:
+            del self._asserted[reg]
         return expired
+
+    def asserted(self) -> dict[int, int]:
+        return {r: v for r, (v, _) in self._asserted.items()}
 
     def pending(self) -> dict[int, int]:
         return {r: v for r, (v, _, _) in self._pending.items()}

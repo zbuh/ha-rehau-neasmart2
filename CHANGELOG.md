@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2
+
+Fixes zones taking the setpoint of another zone ("phantom" changes, a few per day). An FC3
+answer does not say which register it carries, so one that reaches the base late is applied
+to the zone the base is reading by then.
+
+- Zone state and setpoint registers are now served as `0` ("no data") unless Home Assistant has
+  a command for them; the base's own values are no longer echoed back. A command is served
+  until the base announces the register again.
+- A read request with later bus traffic already queued behind it is dropped instead of answered
+  late. Diagnostics list these (`stale_reads`) and the commands being served (`asserted`).
+
 ## 1.1.1
 
 - Setpoints are rounded to the thermostats' 0.5 °C step before they are sent (22.3 → 22.5,

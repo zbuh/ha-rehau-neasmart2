@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import struct
 from unittest.mock import patch
 
 import pytest
@@ -116,7 +117,7 @@ async def test_commands_are_confirmed_by_base_read(hass: HomeAssistant, free_por
             "climate", "set_temperature", {"entity_id": climate_id, "temperature": 22.3}, blocking=True
         )
         response = await poll
-        assert response[2:] == bytes.fromhex("0001") + dpt9.pack(22.5).to_bytes(2, "big")
+        assert response[2:] == bytes.fromhex("0000") + dpt9.pack(22.5).to_bytes(2, "big")
         await _settle(hass)
         assert hass.states.get(climate_id).attributes["temperature"] == 22.5
 
@@ -211,6 +212,48 @@ async def test_values_survive_restart(hass: HomeAssistant, free_port: int) -> No
         # but the zone command registers are not served to the base
         assert entry.runtime_data.bank.bus_read(100, 2) == [0, 0]
     finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_stale_read_is_not_answered(hass: HomeAssistant, free_port: int) -> None:
+    """A late FC3 answer would be taken by the base for its next read (another zone).
+
+    Phantom setpoints, 2026-12: when later bus traffic is already queued behind a read
+    request, the base has moved on, so the request is dropped instead of answered late.
+    """
+    entry, conv = await _setup_with_capture(hass, free_port)
+    hub = entry.runtime_data
+    try:
+        hub.bank.command(101, dpt9.pack(21.5))
+        hub.bank.command(501, dpt9.pack(23.0))
+        # Event loop stalled: the read of zone 1.1 and the next read (zone 1.5) arrive together.
+        frames = b""
+        for tid, addr in ((1, 100), (2, 500)):
+            payload = read_holding(addr, 2)
+            frames += struct.pack(">HHHB", tid, 0, len(payload) + 1, 240) + payload
+        conv.writer.write(frames)
+        await conv.writer.drain()
+        header = await asyncio.wait_for(conv.reader.readexactly(7), 2)
+        tid, _, length, _ = struct.unpack(">HHHB", header)
+        body = await asyncio.wait_for(conv.reader.readexactly(length - 1), 2)
+        assert tid == 2  # only the last request is answered, with its own zone
+        assert body[2:] == bytes.fromhex("0000") + dpt9.pack(23.0).to_bytes(2, "big")
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(conv.reader.readexactly(1), 0.3)
+        assert hub.server.counters["stale_reads"] == 1
+        assert hub.diagnostics()["stale_reads"][0]["register"] == 100
+
+        # A pending Home Assistant command is not confirmed by a dropped read.
+        assert 101 in hub.bank.pending()  # its read was the dropped one
+        future = hub.bank.command(101, dpt9.pack(22.0))
+        conv.writer.write(frames)
+        await conv.writer.drain()
+        await asyncio.wait_for(conv.reader.readexactly(7 + 6), 2)  # answer to the last read
+        assert not future.done()
+        await conv.request(240, read_holding(100, 2))
+        assert future.result() is True
+    finally:
+        await conv.close()
         assert await hass.config_entries.async_unload(entry.entry_id)
 
 

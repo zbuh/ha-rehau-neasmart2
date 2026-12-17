@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+
+- Fixes setpoint and preset changes from Home Assistant being undone a second later (regression
+  in 1.1.2). A command is now served to the base together with the zone's other register, and
+  kept for up to 12 s until the base announces the new value; older values the base announces
+  in the meantime no longer cancel it.
+
 ## 1.1.2
 
 Fixes zones taking the setpoint of another zone ("phantom" changes, a few per day). An FC3

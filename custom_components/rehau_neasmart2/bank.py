@@ -12,8 +12,11 @@ it APPLIES whatever it reads. Therefore:
   command for them. An FC3 answer does not say which register it carries, so one that
   reaches the base late is applied to the zone it is reading by then: echoing the base's
   own setpoints back made zones swap setpoints. A misplaced answer now carries 0, which
-  the base ignores. A command is served until the base announces the register again (or
-  `expire_pending`), so both of its reads (units 240 and 241) see it.
+  the base ignores. A command is served, together with the last known value of the zone's
+  other register, until the base announces the commanded value or for `ASSERT_SECONDS`;
+  other values the base announces for it in that time are older and ignored. (1.1.2 served
+  the command alone and dropped it on the first announcement: the base, which announces its
+  values whenever it reads 0, announced the old setpoint first and never took the new one.)
 """
 
 from __future__ import annotations
@@ -49,6 +52,14 @@ def _command_registers() -> frozenset[int]:
 
 COMMAND_REGISTERS = _command_registers()
 ZONE_COMMAND_REGISTERS = COMMAND_REGISTERS - GLOBAL_REGISTERS
+# How long a zone command is served without the base announcing it (it reads each zone
+# twice every ~4 s).
+ASSERT_SECONDS = 12.0
+
+
+def _companion(reg: int) -> int:
+    """The other command register of the same zone (state <-> setpoint)."""
+    return reg + 1 if reg % 100 == ZONE_STATE else reg - 1
 
 
 class RegisterBank:
@@ -115,6 +126,11 @@ class RegisterBank:
                 continue
             if pending is not None:
                 self._resolve(reg, True)
+            asserted = self._asserted.get(reg)
+            if asserted is not None and asserted[0] != value and now - asserted[1] < ASSERT_SECONDS:
+                # The base still announcing its old value while it takes our command.
+                self.ignored_stale_writes += 1
+                continue
             if self.get(reg) != value:
                 changed.add(reg)
             self._served[reg] = value
@@ -132,10 +148,24 @@ class RegisterBank:
         return [self._serve(reg) for reg in range(addr, addr + count)]
 
     def _serve(self, reg: int) -> int:
-        if reg in ZONE_COMMAND_REGISTERS:
-            asserted = self._asserted.get(reg)
-            return asserted[0] if asserted else 0
-        return self._served.get(reg, 0)
+        if reg not in ZONE_COMMAND_REGISTERS:
+            return self._served.get(reg, 0)
+        now = time.monotonic()
+        asserted = self._live_assertion(reg, now)
+        if asserted is not None:
+            return asserted
+        if self._live_assertion(_companion(reg), now) is not None:
+            return self._served.get(reg, 0)  # complete the pair with the base's own value
+        return 0
+
+    def _live_assertion(self, reg: int, now: float) -> int | None:
+        asserted = self._asserted.get(reg)
+        if asserted is None:
+            return None
+        if now - asserted[1] >= ASSERT_SECONDS:
+            del self._asserted[reg]
+            return None
+        return asserted[0]
 
     # ------------------------------------------------------------ HA side: commands
     def command(self, reg: int, value: int) -> asyncio.Future[bool]:
@@ -146,6 +176,9 @@ class RegisterBank:
         changed = self.get(reg) != value
         if reg in ZONE_COMMAND_REGISTERS:
             self._asserted[reg] = (value, time.monotonic())
+            # One command per zone at a time: a new state changes what the setpoint means
+            # (standby has none), so an earlier command on the other register is over.
+            self._asserted.pop(_companion(reg), None)
         self._served[reg] = value
         self._cached.pop(reg, None)
         if changed and self._on_change:
@@ -163,8 +196,7 @@ class RegisterBank:
         expired = [r for r, (_, ts, _) in self._pending.items() if now - ts > max_age]
         for reg in expired:
             self.cancel_pending(reg)
-        # A command the base read but never announced back: stop serving it too.
-        for reg in [r for r, (_, ts) in self._asserted.items() if now - ts > max_age]:
+        for reg in [r for r, (_, ts) in self._asserted.items() if now - ts >= ASSERT_SECONDS]:
             del self._asserted[reg]
         return expired
 

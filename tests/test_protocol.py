@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import struct
+import time
 
 import pytest
 
+from custom_components.rehau_neasmart2 import bank as bank_module
 from custom_components.rehau_neasmart2 import dpt9
 from custom_components.rehau_neasmart2.bank import RegisterBank
 from custom_components.rehau_neasmart2.server import SysbusServer
@@ -73,17 +75,22 @@ async def test_command_pending_until_read_and_stale_broadcast_ignored() -> None:
     assert bank.get(101) == dpt9.pack(22.5)
     assert bank.ignored_stale_writes == 1
     response = server.handle(240, read_holding(100, 2))
-    # the state has no command: served as 0 ("no data"), never the base's own value
-    assert struct.unpack(">HH", response[2:]) == (0, dpt9.pack(22.5))
+    # served as a complete pair: the zone's state as the base last announced it
+    assert struct.unpack(">HH", response[2:]) == (1, dpt9.pack(22.5))
     assert future.result() is True
-    # still served for the base's second read (unit 241)
+    # 2026-12-17: the base announces its old setpoint once more before taking the command
+    # (it does so whenever it reads 0); that must not cancel the command
+    server.handle(0, write_multiple(101, [3198]))
+    assert bank.get(101) == dpt9.pack(22.5)
     response = server.handle(241, read_holding(100, 2))
-    assert struct.unpack(">HH", response[2:]) == (0, dpt9.pack(22.5))
-    # once read, a change made on the thermostat is accepted again
+    assert struct.unpack(">HH", response[2:]) == (1, dpt9.pack(22.5))
+    # the base announces the commanded value: done, nothing is served any more
+    server.handle(0, write_multiple(101, [dpt9.pack(22.5)]))
+    assert bank.asserted() == {}
+    assert bank.bus_read(100, 2) == [0, 0]
+    # and a change made on the thermostat is accepted again
     server.handle(0, write_multiple(101, [3223]))
     assert bank.get(101) == 3223
-    # ...and from then on nothing is served: a late answer cannot carry a setpoint
-    assert bank.bus_read(100, 2) == [0, 0]
 
 
 async def test_zone_values_announced_by_the_base_are_never_served() -> None:
@@ -97,14 +104,18 @@ async def test_zone_values_announced_by_the_base_are_never_served() -> None:
     assert bank.bus_read(1, 1) == [4]  # globals keep being served
 
 
-async def test_unannounced_command_stops_being_served() -> None:
+async def test_unannounced_command_stops_being_served(monkeypatch: pytest.MonkeyPatch) -> None:
     bank = RegisterBank()
+    bank.bus_write(500, [1, dpt9.pack(20.0)])
     bank.command(501, dpt9.pack(21.0))
-    assert bank.bus_read(500, 2) == [0, dpt9.pack(21.0)]
+    assert bank.bus_read(500, 2) == [1, dpt9.pack(21.0)]
     assert bank.asserted() == {501: dpt9.pack(21.0)}
-    bank.expire_pending(-1)
+    later = time.monotonic() + 13
+    monkeypatch.setattr(bank_module.time, "monotonic", lambda: later)
     assert bank.bus_read(500, 2) == [0, 0]
-    assert bank.get(501) == dpt9.pack(21.0)  # still shown until the base says otherwise
+    assert bank.get(501) == dpt9.pack(21.0)  # shown until the base says otherwise...
+    bank.bus_write(501, [dpt9.pack(20.0)])
+    assert bank.get(501) == dpt9.pack(20.0)  # ...which is accepted again after the window
 
 
 async def test_restart_never_serves_zone_commands() -> None:

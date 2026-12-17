@@ -22,6 +22,10 @@ answer to its next read (zones are read in the order 100, 500, 600, ... each on 
 ~130 ms later on 241; the next zone follows ~0.4-0.5 s later). Echoing the base's own values
 made zones swap setpoints, so zone command registers are served as 0 except while Home
 Assistant has a command.
+Reading 0 makes the base announce its own value again at once. A command is therefore served
+until the base announces the *commanded* value (or 12 s): serving it only until the next
+announcement lost every command, because the old value was announced first (observed
+2026-12-17). The command is served with the zone's other register filled in.
 
 The base **applies what it reads**. Serving an old value reverts a change made elsewhere;
 serving **0** means "no data" and makes the base republish its own value.

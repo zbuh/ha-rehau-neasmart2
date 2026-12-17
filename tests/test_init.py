@@ -117,7 +117,7 @@ async def test_commands_are_confirmed_by_base_read(hass: HomeAssistant, free_por
             "climate", "set_temperature", {"entity_id": climate_id, "temperature": 22.3}, blocking=True
         )
         response = await poll
-        assert response[2:] == bytes.fromhex("0000") + dpt9.pack(22.5).to_bytes(2, "big")
+        assert response[2:] == bytes.fromhex("0001") + dpt9.pack(22.5).to_bytes(2, "big")
         await _settle(hass)
         assert hass.states.get(climate_id).attributes["temperature"] == 22.5
 

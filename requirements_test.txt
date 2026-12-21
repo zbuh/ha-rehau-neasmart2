@@ -1,1 +1,4 @@
 pytest-homeassistant-custom-component
+# The harness patches habluetooth but does not pin it; keep the version Home Assistant
+# itself constrains (habluetooth 10 dropped util.recover_adapter and broke every test).
+habluetooth==7.1.2

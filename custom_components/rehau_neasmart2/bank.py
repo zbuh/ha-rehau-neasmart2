@@ -17,6 +17,9 @@ it APPLIES whatever it reads. Therefore:
   other values the base announces for it in that time are older and ignored. (1.1.2 served
   the command alone and dropped it on the first announcement: the base, which announces its
   values whenever it reads 0, announced the old setpoint first and never took the new one.)
+  The setpoint that completes a state command is never the "not applicable" value the base
+  announces for a zone in standby (0x8116): the zone's last real setpoint is served instead,
+  or 0 if none is known.
 """
 
 from __future__ import annotations
@@ -35,6 +38,7 @@ from .const import (
     ZONE_STATE,
     zone_base_reg,
 )
+from .dpt9 import INVALID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,6 +75,8 @@ class RegisterBank:
         self._pending: dict[int, tuple[int, float, asyncio.Future[bool]]] = {}
         # Zone commands being served to the base: reg -> (value, time.monotonic()).
         self._asserted: dict[int, tuple[int, float]] = {}
+        # Last real setpoint the base announced per setpoint register (not 0, not INVALID).
+        self._real_setpoint: dict[int, int] = {}
         self._on_change = on_change
         self.written: set[int] = set()  # registers the base wrote since start
         self.last_bus_write: float | None = None  # time.monotonic()
@@ -134,6 +140,7 @@ class RegisterBank:
             if self.get(reg) != value:
                 changed.add(reg)
             self._served[reg] = value
+            self._remember_setpoint(reg, value)
             self._cached.pop(reg, None)
             self._asserted.pop(reg, None)  # the base announced it: stop serving our command
         self.last_bus_write = now
@@ -155,8 +162,15 @@ class RegisterBank:
         if asserted is not None:
             return asserted
         if self._live_assertion(_companion(reg), now) is not None:
-            return self._served.get(reg, 0)  # complete the pair with the base's own value
+            # Complete the pair with the base's own value - but never hand it back the
+            # "no setpoint" value of a zone in standby as if it were a setpoint.
+            value = self._served.get(reg, 0)
+            return self._real_setpoint.get(reg, 0) if value in INVALID else value
         return 0
+
+    def _remember_setpoint(self, reg: int, value: int) -> None:
+        if reg in ZONE_COMMAND_REGISTERS and reg % 100 == ZONE_SETPOINT and value and value not in INVALID:
+            self._real_setpoint[reg] = value
 
     def _live_assertion(self, reg: int, now: float) -> int | None:
         asserted = self._asserted.get(reg)
@@ -180,6 +194,7 @@ class RegisterBank:
             # (standby has none), so an earlier command on the other register is over.
             self._asserted.pop(_companion(reg), None)
         self._served[reg] = value
+        self._remember_setpoint(reg, value)
         self._cached.pop(reg, None)
         if changed and self._on_change:
             self._on_change({reg})

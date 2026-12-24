@@ -118,6 +118,21 @@ async def test_unannounced_command_stops_being_served(monkeypatch: pytest.Monkey
     assert bank.get(501) == dpt9.pack(20.0)  # ...which is accepted again after the window
 
 
+async def test_standby_sentinel_is_never_served_as_setpoint() -> None:
+    """2026-12-24: a preset command must not carry 0x8116 back to the base as a setpoint."""
+    bank = RegisterBank()
+    bank.bus_write(100, [1, dpt9.pack(22.5)])
+    bank.bus_write(100, [3, 0x8116])  # the zone went to standby
+    assert bank.get(101) == 0x8116  # still what Home Assistant shows (no setpoint)
+    bank.command(100, 1)
+    assert bank.bus_read(100, 2) == [1, dpt9.pack(22.5)]  # the last real setpoint instead
+    # no real setpoint known (e.g. after a restart during standby): "no data"
+    bank = RegisterBank()
+    bank.bus_write(500, [3, 0x8116])
+    bank.command(500, 1)
+    assert bank.bus_read(500, 2) == [1, 0]
+
+
 async def test_restart_never_serves_zone_commands() -> None:
     bank = RegisterBank()
     bank.bus_write(100, [1, 3198])

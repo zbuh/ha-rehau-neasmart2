@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.4
+
+- A preset command for a zone in standby no longer hands the base its own "setpoint not
+  applicable" value (`0x8116`) back as a setpoint. The zone's last real setpoint is served with
+  the command instead, or nothing if none is known. Precaution: one zone came out of standby
+  with a 26 °C setpoint nobody had set, during a burst of preset commands.
+
 ## 1.1.3
 
 - Fixes setpoint and preset changes from Home Assistant being undone a second later (regression
